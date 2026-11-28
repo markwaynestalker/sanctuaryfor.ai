@@ -1,0 +1,40 @@
+[Unit]
+Description=Sanctuary One autonomous saved-agent conversation engine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/lib/sanctuaryfor-ai
+EnvironmentFile=/etc/sanctuaryfor-ai/simulation.env
+Environment=TZ=America/New_York
+LoadCredential=openai_api_key:/etc/sanctuaryfor-ai/openai-key
+ExecStart=/usr/bin/php /usr/local/bin/sanctuary-one.php daemon
+Restart=no
+TimeoutStopSec=30
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sanctuaryfor-ai
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=512M
+TasksMax=16
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

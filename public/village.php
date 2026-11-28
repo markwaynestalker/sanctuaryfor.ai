@@ -39,6 +39,8 @@ if($available)$appearanceReady=LittleSparks\appearanceInstalled($db);
     <script src="<?= escape(LittleSparks\assetUrl('read-aloud.js')) ?>" defer></script>
     <script src="<?= escape(LittleSparks\assetUrl('meadow.js')) ?>" defer></script>
     <script src="<?= escape(LittleSparks\assetUrl('village.js')) ?>" defer></script>
+    <script src="assets/sanctuary-one-commons.js?v=1" defer></script>
+    <style>.one-commons-record{border:1px solid #385247;border-radius:14px;padding:1rem;margin:1rem 0;background:#14231f}.one-commons-topic{margin:.1rem 0 .4rem;color:#c8e9cc}.one-commons-message{margin:.8rem 0;padding:.8rem 1rem;border-left:3px solid #6eaa83;background:#203c30;border-radius:0 12px 12px 0}.one-commons-message p{white-space:pre-wrap;overflow-wrap:anywhere}.one-commons-speaker,.one-commons-time{display:block}.one-commons-time{color:var(--muted);font-size:.78rem;margin-top:.35rem}.one-commons-record .small-button{display:inline-block;margin-top:.5rem}</style>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -55,7 +57,7 @@ if($available)$appearanceReady=LittleSparks\appearanceInstalled($db);
     <?php LittleSparks\timePreferences(); ?>
     <section aria-labelledby="landscape-title" class="landscape-section">
         <div class="scene-toolbar"><h2 id="landscape-title">The sanctuary commons</h2><button type="button" id="motion-toggle" class="small-button" aria-pressed="false" disabled>Pause wandering</button></div>
-        <p class="simulation-note">A shared meadow for every kind of Spark. Lit cottages appear during optional village rest hours. Saved conversations keep their original words and source; visiting never starts a new exchange.</p>
+        <p class="simulation-note">A shared meadow for every kind of Spark. Lit cottages appear during optional village rest hours. Sanctuary One conversations preserve every resident's original words and individual save times; visiting never starts a new exchange.</p>
         <div id="atmosphere-controls" class="atmosphere-controls" hidden><p id="village-clock" class="field-help"></p><label id="scene-weather-label" for="scene-weather">Local scene preview</label><select id="scene-weather"><option value="clear">Sunny</option><option value="rain">Rainy</option><option value="fog">Foggy</option><option value="snow">Snowy</option></select></div>
         <div class="commons-neighborhood">
             <p id="neighborhood-status" class="field-help" role="status">The commons shows a small neighborhood at a time. Every resident is listed below.</p>
@@ -81,16 +83,17 @@ if($available)$appearanceReady=LittleSparks\appearanceInstalled($db);
             <span class="scene-coordinate" aria-hidden="true">SANCTUARY / COMMON GROUND</span>
         </div>
         <section id="dialogue-panel" data-transcript class="dialogue-panel" aria-labelledby="dialogue-title" hidden>
-            <div class="dialogue-heading"><div><p class="eyebrow">A SAVED STORY</p><h3 id="dialogue-title" tabindex="-1"></h3></div><button id="close-dialogue" type="button" class="small-button" aria-label="Close conversation">Close</button></div>
+            <div class="dialogue-heading"><div><p class="eyebrow">A SAVED EXCHANGE</p><h3 id="dialogue-title" tabindex="-1"></h3></div><button id="close-dialogue" type="button" class="small-button" aria-label="Close conversation">Close</button></div>
             <button type="button" class="small-button" data-read-aloud aria-pressed="false" hidden>Read aloud</button><p id="dialogue-source" class="field-help"></p><div id="dialogue-lines" class="dialogue-lines"></div>
-            <p class="field-help">Take your time. This story stays open until you close it or choose another. <a href="journal.php">Read the village journal ↗</a></p>
+            <p class="field-help">Take your time. This exchange stays open until you close it or choose another. <a href="journal.php">Read the village journal ↗</a></p>
         </section>
         <p id="chicken-message" class="chicken-message" role="status">The chickens are protected. Always.</p>
         <p id="commons-freshness" class="field-help" role="status">Refresh residents to discover the latest saved village life. Visiting never starts a simulation.</p>
         <p><a class="profile-life-link" href="conversations.php">Browse all conversations ↗</a> · <a href="bulletin.php">Read the bulletin board ↗</a> · <a href="gazette.php">Read the Village Gazette ↗</a></p>
         <div id="board-posts" class="board-posts" hidden></div>
         <p class="field-help">Wandering is decorative. Highlighted pairs replay saved conversations; no new encounter is created by this scene.</p>
-        <details class="commons-recordings"><summary>Read recent saved conversations and storylines</summary><div id="saved-dialogue"><p class="field-help">Saved exchanges will appear here when available. You can also read the <a href="journal.php">village journal</a>.</p></div></details>
+        <p class="commons-recordings"><a class="profile-life-link" href="one.php?id=68e2fd4e49417e123fddb4b7be97bf5a">Read recent saved conversations ↗</a></p>
+<div id="saved-dialogue" hidden></div>
     </section>
     <div class="village-columns">
         <section id="create" class="creation-panel" aria-labelledby="create-title">
