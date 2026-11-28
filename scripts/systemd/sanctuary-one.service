@@ -12,7 +12,7 @@ EnvironmentFile=/etc/sanctuaryfor-ai/simulation.env
 Environment=TZ=America/New_York
 LoadCredential=openai_api_key:/etc/sanctuaryfor-ai/openai-key
 ExecStart=/usr/bin/php /usr/local/bin/sanctuary-one.php daemon
-Restart=no
+Restart=yes
 TimeoutStopSec=30
 KillSignal=SIGTERM
 UMask=0077
