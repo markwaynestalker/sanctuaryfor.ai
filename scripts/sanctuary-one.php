@@ -753,7 +753,7 @@ function oneRun(PDO $db,array $opts):void {
 
             }
         }
-        $db->prepare('UPDATE one_encounters SET state=?,updated_at=? WHERE id=?')->execute(['completed',oneNow(),$eid]);
+        oneCloseEncounter($db,$eid,'completed');
         echo "Completed encounter $eid; ".count($dialogue)." messages saved.\n";
     } catch(Throwable $e) {
         $db->prepare('UPDATE one_encounters SET state=?,updated_at=?,error=? WHERE id=?')->execute(['interrupted',oneNow(),$e->getMessage(),$eid]);
@@ -900,6 +900,75 @@ function oneActive(PDO $db,string $eid):array {
     $q=$db->prepare("SELECT resident_name FROM one_participants WHERE encounter_id=? AND status='active' ORDER BY invited_at,resident_name");
     $q->execute([$eid]); return array_column($q->fetchAll(),'resident_name');
 }
+
+/** Atomically close an encounter and its active participants. */
+function oneCloseEncounter(
+    PDO $db,
+    string $eid,
+    string $state,
+    ?string $nextSpeaker=null,
+    ?array $participants=null
+):void {
+    if(!in_array($state,['completed','activity_completed'],true)){
+        throw new InvalidArgumentException('Invalid encounter completion state.');
+    }
+
+    $nested=$db->inTransaction();
+
+    if($nested){
+        $db->exec('SAVEPOINT one_close_encounter');
+    }else{
+        $db->beginTransaction();
+    }
+
+    try{
+        $now=oneNow();
+
+        $q=$db->prepare("
+            UPDATE one_participants
+            SET status='completed',updated_at=?
+            WHERE encounter_id=? AND status='active'
+        ");
+        $q->execute([$now,$eid]);
+
+        if($participants===null){
+            $q=$db->prepare(
+                'UPDATE one_encounters SET state=?,updated_at=? WHERE id=?'
+            );
+            $q->execute([$state,$now,$eid]);
+        }else{
+            $q=$db->prepare(
+                'UPDATE one_encounters
+                 SET state=?,next_speaker=?,participants=?,updated_at=?
+                 WHERE id=?'
+            );
+            $q->execute([
+                $state,$nextSpeaker,
+                json_encode($participants,JSON_THROW_ON_ERROR),
+                $now,$eid
+            ]);
+        }
+
+        if($q->rowCount()!==1){
+            throw new RuntimeException('Encounter not found during completion.');
+        }
+
+        if($nested){
+            $db->exec('RELEASE SAVEPOINT one_close_encounter');
+        }else{
+            $db->commit();
+        }
+
+    }catch(Throwable $e){
+        if($nested){
+            $db->exec('ROLLBACK TO SAVEPOINT one_close_encounter');
+            $db->exec('RELEASE SAVEPOINT one_close_encounter');
+        }elseif($db->inTransaction()){
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
 function oneInvite(PDO $db,string $eid,string $topic,array $active,string $guest,int &$seq):bool {
     if (!isset(ONE_RESIDENTS[$guest]) || in_array($guest,$active,true)) return false;
     $input="You have been invited to join an ongoing village conversation.\n".
@@ -950,7 +1019,7 @@ function oneStartAutonomous(PDO $db,int &$seq):void {
         }
     }
     if(count($active)<2){
-        $db->prepare('UPDATE one_encounters SET state=?,updated_at=? WHERE id=?')->execute(['completed',oneNow(),$eid]);
+        oneCloseEncounter($db,$eid,'completed');
         echo "Gathering ended; fewer than two residents joined.\n";
     } else {
         $db->prepare('UPDATE one_encounters SET participants=?,updated_at=? WHERE id=?')->execute([json_encode($active,JSON_THROW_ON_ERROR),oneNow(),$eid]);
@@ -1016,11 +1085,7 @@ function oneReporterActivity(PDO $db,int &$seq,bool $canInvite=true):void {
             }
         }
 
-        $db->prepare("
-            UPDATE one_encounters
-            SET state='activity_completed',updated_at=?
-            WHERE id=?
-        ")->execute([oneNow(),$eid]);
+        oneCloseEncounter($db,$eid,'activity_completed');
 
         echo "Connie completed an independent activity.\n";
 
@@ -1060,7 +1125,11 @@ function oneCycle(PDO $db):void {
         $row=$db->query("SELECT * FROM one_encounters WHERE state='running' ORDER BY updated_at ASC,id ASC LIMIT 1")->fetch();
         if(!$row){oneStartAutonomous($db,$seq);return;}
         $eid=$row['id'];$topic=$row['topic'];$active=oneActive($db,$eid);
-        if(count($active)<2){$db->prepare('UPDATE one_encounters SET state=?,updated_at=? WHERE id=?')->execute(['completed',oneNow(),$eid]);echo "Encounter $eid completed: fewer than two active residents remain.\n";return;}
+        if(count($active)<2){
+            oneCloseEncounter($db,$eid,'completed');
+            echo "Encounter $eid completed: fewer than two active residents remain.\n";
+            return;
+        }
         $next=$row['next_speaker']??null;
         if(!is_string($next)||!in_array($next,$active,true)){
             $next=$active[array_rand($active)];
@@ -1102,8 +1171,12 @@ function oneCycle(PDO $db):void {
         $nextSpeaker=$answer['next_speaker'];
         if($nextSpeaker!==null&&!in_array($nextSpeaker,$active,true))$nextSpeaker=null;
         $state=count($active)>=2?'running':'completed';
-        $db->prepare('UPDATE one_encounters SET state=?,next_speaker=?,participants=?,updated_at=? WHERE id=?')
-          ->execute([$state,$nextSpeaker,json_encode($active,JSON_THROW_ON_ERROR),oneNow(),$eid]);
+        if($state==='completed'){
+            oneCloseEncounter($db,$eid,'completed',$nextSpeaker,$active);
+        }else{
+            $db->prepare('UPDATE one_encounters SET state=?,next_speaker=?,participants=?,updated_at=? WHERE id=?')
+              ->execute([$state,$nextSpeaker,json_encode($active,JSON_THROW_ON_ERROR),oneNow(),$eid]);
+        }
         echo "Cycle complete for $eid; active residents: ".implode(', ',$active)."; state=$state.\n";
     }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
