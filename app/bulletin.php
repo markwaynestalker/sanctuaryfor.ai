@@ -71,19 +71,114 @@ function saveBulletinNotice(PDO $db,array $proposal,array $pair,string $run,int 
     $c=bulletinConfiguration();$time=gmdate('Y-m-d\TH:i:s\Z',$now);$expires=$c['ttl']?gmdate('Y-m-d\TH:i:s\Z',$now+$c['ttl']*3600):null;
     $db->prepare("INSERT INTO bulletin_notices VALUES (?,?,?,?,?,?,?,?,'sanctuary.director.bulletin.v1')")->execute([bin2hex(random_bytes(16)),$notice['resident_id'],$run,$notice['kind'],$notice['text'],bulletinTextHash($notice['text']),$time,$expires]);
 }
+function oneBulletinInstalled(PDO $db):bool
+{
+    return $db->query(
+        "SELECT 1 FROM sqlite_master
+         WHERE type='table' AND name='one_bulletin_posts'"
+    )->fetchColumn()!==false;
+}
+
+function combinedBulletinSql(PDO $db):string
+{
+    $parts=[];
+
+    if(bulletinInstalled($db)){
+        $parts[]="SELECT n.id,n.resident_id,r.name,
+            n.kind,NULL AS title,n.body,n.created_at,
+            n.expires_at,'openai' AS source"
+            .bulletinPublicSql();
+    }
+
+    if(oneBulletinInstalled($db)){
+        $parts[]="SELECT p.id,p.resident_id,r.name,
+            p.kind,p.title,p.body,p.created_at,
+            NULL AS expires_at,'openai' AS source
+            FROM one_bulletin_posts p
+            JOIN residents r ON r.id=p.resident_id";
+    }
+
+    return implode(' UNION ALL ',$parts);
+}
+
 function publicBulletin(PDO $db,int $now,int $page=1,bool $history=false):array
 {
-    $size=bulletinConfiguration()['page_size'];if($page<1||$page>intdiv(PHP_INT_MAX,$size))throw new Problem(422,'Choose a valid board page.');
-    if(!bulletinInstalled($db))return ['notices'=>[],'total'=>0,'page'=>1,'pages'=>1];
-    $sql=bulletinPublicSql().($history?'':' AND (n.expires_at IS NULL OR n.expires_at>?)');$args=$history?[]:[gmdate('Y-m-d\TH:i:s\Z',$now)];
-    $db->exec('BEGIN');try{
-        $q=$db->prepare('SELECT COUNT(*)'.$sql);$q->execute($args);$total=(int)$q->fetchColumn();$pages=max(1,(int)ceil($total/$size));$page=min($page,$pages);
-        $q=$db->prepare("SELECT n.id,n.resident_id,r.name,n.kind,n.body,n.created_at,n.expires_at,'openai' AS source".$sql.' ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?');
-        foreach($args as $i=>$v)$q->bindValue($i+1,$v);$q->bindValue(count($args)+1,$size,PDO::PARAM_INT);$q->bindValue(count($args)+2,($page-1)*$size,PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll();
-        foreach($rows as &$row)$row['status']=$row['expires_at']!==null&&$row['expires_at']<=gmdate('Y-m-d\TH:i:s\Z',$now)?'expired':'active';unset($row);
-        $db->exec('COMMIT');return ['notices'=>$rows,'total'=>$total,'page'=>$page,'pages'=>$pages];
-    }catch(\Throwable $e){$db->exec('ROLLBACK');throw $e;}
+    $size=bulletinConfiguration()['page_size'];
+
+    if($page<1||$page>intdiv(PHP_INT_MAX,$size))
+        throw new Problem(422,'Choose a valid board page.');
+
+    $source=combinedBulletinSql($db);
+
+    if($source===''){
+        return [
+            'notices'=>[],'total'=>0,'page'=>1,'pages'=>1
+        ];
+    }
+
+    $at=gmdate('Y-m-d\TH:i:s\Z',$now);
+
+    $sql=" FROM ($source) AS posts".
+        ($history?'':' WHERE (expires_at IS NULL OR expires_at>?)');
+
+    $args=$history?[]:[$at];
+
+    $q=$db->prepare('SELECT COUNT(*)'.$sql);
+    $q->execute($args);
+    $total=(int)$q->fetchColumn();
+
+    $pages=max(1,(int)ceil($total/$size));
+    $page=min($page,$pages);
+    $offset=($page-1)*$size;
+
+    $q=$db->prepare(
+        'SELECT *'.$sql.
+        ' ORDER BY created_at DESC,id DESC'.
+        ' LIMIT ? OFFSET ?'
+    );
+
+    foreach($args as $i=>$v){
+        $q->bindValue($i+1,$v);
+    }
+
+    $q->bindValue(count($args)+1,$size,PDO::PARAM_INT);
+    $q->bindValue(count($args)+2,$offset,PDO::PARAM_INT);
+    $q->execute();
+
+    $rows=$q->fetchAll();
+
+    foreach($rows as &$row){
+        $row['status']=$row['expires_at']!==null
+            && $row['expires_at']<=$at
+            ? 'expired':'active';
+    }
+
+    unset($row);
+
+    return [
+        'notices'=>$rows,
+        'total'=>$total,
+        'page'=>$page,
+        'pages'=>$pages
+    ];
 }
+
+function publicBulletinFind(PDO $db,string $id):?array
+{
+    $source=combinedBulletinSql($db);
+
+    if($source==='') return null;
+
+    $q=$db->prepare(
+        "SELECT * FROM ($source) AS posts
+         WHERE id=? LIMIT 1"
+    );
+
+    $q->execute([$id]);
+
+    return $q->fetch()?:null;
+}
+
 function bulletinContext(PDO $db,int $now):array
 {
     if(!bulletinEnabled()||!bulletinInstalled($db)||!($count=bulletinConfiguration()['context']))return [];

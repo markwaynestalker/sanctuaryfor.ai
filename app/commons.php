@@ -62,13 +62,34 @@ function commons(PDO $db,array $ids,?int $now=null): array
     // Reuse the board's public provenance/removal rules without exposing body,
     // provider sessions, private credentials or internal run identifiers.
     $posts=[];
-    if(bulletinInstalled($db)){
-        $q=$db->prepare("SELECT id,resident_id,name,created_at FROM (
-            SELECT n.id,n.resident_id,r.name,n.created_at,
-                ROW_NUMBER() OVER(PARTITION BY n.resident_id ORDER BY n.created_at DESC,n.id DESC) AS rank"
-            .bulletinPublicSql()." AND n.resident_id IN ($marks) AND (n.expires_at IS NULL OR n.expires_at>?)
-            ) WHERE rank=1 ORDER BY created_at DESC,id DESC LIMIT 24");
-        $q->execute([...$ids,gmdate('Y-m-d\TH:i:s\Z',$now)]);$posts=$q->fetchAll();
+    $boardSource=combinedBulletinSql($db);
+
+    if($boardSource!==''){
+        $q=$db->prepare("
+            SELECT id,resident_id,name,created_at
+            FROM (
+                SELECT id,resident_id,name,created_at,
+                    ROW_NUMBER() OVER(
+                        PARTITION BY resident_id
+                        ORDER BY created_at DESC,id DESC
+                    ) AS rank
+                FROM ($boardSource) AS posts
+                WHERE resident_id IN ($marks)
+                  AND (
+                      expires_at IS NULL
+                      OR expires_at>?
+                  )
+            )
+            WHERE rank=1
+            ORDER BY created_at DESC,id DESC
+            LIMIT 24
+        ");
+
+        $q->execute([
+            ...$ids,gmdate('Y-m-d\TH:i:s\Z',$now)
+        ]);
+
+        $posts=$q->fetchAll();
     }
     return ['homes'=>$homes,'conversations'=>$conversations,'story_threads'=>commonsStoryThreads($db,$ids,array_column($conversations,'id')),'bulletin_posts'=>$posts,'settings'=>$settings];
 }
